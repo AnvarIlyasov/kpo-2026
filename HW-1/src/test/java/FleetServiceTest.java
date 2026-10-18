@@ -26,7 +26,7 @@ class FleetServiceTest {
     private final FleetService fleet = new FleetService(new BasicServiceCenter());
 
     @Test
-    void inspectionDecisionControlsAdmissionAndRejectedNumberCanBeReused() {
+    void admissionAndNumberReuse() {
         AtomicInteger calls = new AtomicInteger();
         FleetService controlled =
                 new FleetService(

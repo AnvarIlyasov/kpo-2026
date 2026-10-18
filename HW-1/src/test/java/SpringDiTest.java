@@ -27,7 +27,7 @@ class SpringDiTest {
     }
 
     @Test
-    void springInjectsReplacementInspectionIntoProductionFleetBean() {
+    void injectsTestInspection() {
         try (var context = new AnnotationConfigApplicationContext()) {
             context.registerBean(
                     "fakeServiceCenter",
