@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ВышBuild · Проверка сдач</title>
+  <style>
+    :root { color-scheme: light; --ink: #132824; --muted: #50635e; --line: #d4e0d9; --accent: #14604e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f2f6f2; color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+    header { background: #12392f; color: #f9fff9; padding: 30px max(22px, calc((100% - 1060px) / 2)); }
+    h1, h2, h3, p { margin: 0; }
+    h1 { font-size: 2.15rem; line-height: 1.15; letter-spacing: -.045em; }
+    header p { color: #c4e0d4; margin-top: 6px; }
+    main { display: grid; grid-template-columns: minmax(0, 355px) minmax(0, 1fr); gap: 22px; align-items: start;
+      max-width: 1104px; padding: 28px 22px 48px; margin: auto; }
+    section { min-width: 0; background: white; border: 1px solid var(--line); border-radius: 14px; padding: 23px; }
+    h2 { font-size: 1.25rem; margin-bottom: 15px; letter-spacing: -.02em; }
+    form { display: grid; gap: 12px; }
+    label { min-width: 0; display: grid; gap: 4px; font-weight: 600; font-size: .9rem; }
+    input, button { font: inherit; }
+    input { width: 100%; min-width: 0; padding: 8px 10px; border-radius: 7px; border: 1px solid #a9bfb3; color: var(--ink); }
+    input[type=file] { padding: 7px; font-size: .84rem; background: #f5f8f6; }
+    :focus-visible { outline: 2px solid #14604e; outline-offset: 3px; }
+    button { border: 1px solid transparent; border-radius: 7px; color: white; background: var(--accent);
+      padding: 8px 14px; cursor: pointer; font-weight: 600; }
+    button:hover { background: #0f4e3f; }
+    button:disabled { opacity: .65; cursor: wait; }
+    #lookup { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+    .hint, .meta { color: var(--muted); font-size: .86rem; font-weight: 400; }
+    .feedback { margin-top: 12px; overflow-wrap: anywhere; }
+    .feedback:empty { display: none; }
+    .feedback.error { color: #931f24; }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 5px; font-size: .8rem; font-weight: 650; background: #edf2ee; }
+    .passed { color: #11543b; background: #e0f3e8; }
+    .failed, .processing_error { color: #8e1e27; background: #fbe8e5; }
+    .pending { color: #634a05; background: #fbf3d8; }
+    article { margin-top: 12px; padding: 13px; border: 1px solid var(--line); border-radius: 9px; overflow-wrap: anywhere; }
+    .card-title { display: flex; flex-wrap: wrap; gap: 7px 12px; justify-content: space-between; align-items: baseline; }
+    h3 { font-size: .98rem; }
+    .meta { margin-top: 4px; }
+    details { margin-top: 8px; font-size: .87rem; }
+    summary { color: var(--accent); font-weight: 600; cursor: pointer; }
+    ul { margin: 6px 0 0; padding-left: 20px; }
+    li + li { margin-top: 4px; }
+    .check-fail { color: #8e1e27; }
+    @media (max-width: 720px) { main { grid-template-columns: 1fr; gap: 14px; } }
+    @media (max-width: 420px) { main { padding-inline: 12px; } section { padding: 16px; } }
+  </style>
+</head>
+<body>
+  <header><h1>ВышBuild</h1><p>Проверка сдач по Java</p></header>
+  <main>
+    <section aria-labelledby="upload-title">
+      <h2 id="upload-title">Отправить работу</h2>
+      <form id="upload">
+        <label>Имя студента<input name="student" required maxlength="120" placeholder="Анна Иванова"></label>
+        <label>Идентификатор задания<input name="assignmentId" required maxlength="64" pattern="[A-Za-z0-9_\-]+" placeholder="hw-3"></label>
+        <label>Файл<input name="file" type="file" accept=".java,.zip" aria-describedby="file-hint" required>
+          <span id="file-hint" class="hint">.java или .zip · до 5 МиБ</span></label>
+        <button type="submit">Отправить на проверку</button>
+      </form>
+      <p id="upload-feedback" class="feedback" role="status"></p>
+      <div id="upload-result"></div>
+    </section>
+    <section aria-labelledby="reports-title">
+      <h2 id="reports-title">Отчёты по заданию</h2>
+      <form id="lookup">
+        <label>Идентификатор задания<input name="assignmentId" required maxlength="64" pattern="[A-Za-z0-9_\-]+" placeholder="hw-3"></label>
+        <button type="submit">Показать</button>
+      </form>
+      <p id="lookup-feedback" class="feedback" role="status"></p>
+      <div id="lookup-result"></div>
+    </section>
+  </main>
+  <script>
+    const labels = {passed: 'Пройдено', failed: 'Не пройдено', pending: 'В обработке', processing_error: 'Ошибка сервиса'};
+    const upload = document.querySelector('#upload');
+    const lookup = document.querySelector('#lookup');
+    const date = new Intl.DateTimeFormat('ru', {dateStyle: 'short', timeStyle: 'short'});
+
+    function node(tag, text, className) {
+      const element = document.createElement(tag);
+      element.textContent = text;
+      if (className) element.className = className;
+      return element;
+    }
+
+    function badge(status, text) {
+      return node('span', text, `badge ${status}`);
+    }
+
+    function reportCard(submission, expanded) {
+      const article = node('article', '');
+      const title = node('div', '', 'card-title');
+      title.append(node('h3', submission.student), badge(submission.status, labels[submission.status]));
+      article.append(title, node('p', `${submission.filename} · ${date.format(new Date(submission.submittedAt))}`, 'meta'));
+
+      const details = node('details', '');
+      details.open = expanded;
+      details.append(node('summary', 'Детали сдачи'), node('p', `ID сдачи ${submission.id}`, 'meta'));
+      if (submission.report) {
+        const list = node('ul', '');
+        for (const check of submission.report.checks) {
+          const marker = check.passed ? 'Пройдено' : 'Не пройдено';
+          list.append(node('li', `${marker} · ${check.detail}`, check.passed ? '' : 'check-fail'));
+        }
+        details.append(list);
+      } else if (submission.error) {
+        details.append(node('p', submission.error.message, 'check-fail'));
+      }
+      article.append(details);
+      return article;
+    }
+
+    async function showRequest(form, prefix, working, request, render) {
+      const feedback = document.querySelector(`#${prefix}-feedback`);
+      const result = document.querySelector(`#${prefix}-result`);
+      const button = form.querySelector('button');
+      button.disabled = true;
+      feedback.classList.remove('error');
+      feedback.textContent = working;
+      result.replaceChildren();
+      try {
+        const response = await request();
+        const body = await response.json();
+        if (!response.ok) {
+          if (body.submission) result.append(reportCard(body.submission, true));
+          throw new Error(body.error?.message ?? `HTTP ${response.status}`);
+        }
+        feedback.textContent = render(result, body) ?? '';
+      } catch (error) {
+        feedback.textContent = error instanceof TypeError ? 'Не удалось подключиться к Gateway' : error.message;
+        feedback.classList.add('error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    upload.addEventListener('submit', event => {
+      event.preventDefault();
+      const {student, assignmentId, file} = upload.elements;
+      const artifact = file.files[0];
+      const query = new URLSearchParams({student: student.value, assignmentId: assignmentId.value, filename: artifact.name});
+      showRequest(upload, 'upload', 'Сохраняем файл и проверяем работу…',
+        () => fetch(`/submissions?${query}`, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: artifact}),
+        (result, body) => {
+          result.append(reportCard(body, true));
+          lookup.elements.assignmentId.value = body.assignmentId;
+        });
+    });
+
+    lookup.addEventListener('submit', event => {
+      event.preventDefault();
+      const id = encodeURIComponent(lookup.elements.assignmentId.value);
+      showRequest(lookup, 'lookup', 'Загружаем отчёты…', () => fetch(`/assignments/${id}/reports`), (result, body) => {
+        if (!body.total) return 'По этому заданию пока нет сдач';
+        const stats = node('div', '', 'stats');
+        stats.append(badge('', `Всего · ${body.total}`), badge('passed', `Пройдено · ${body.passed}`),
+          badge('failed', `Не пройдено · ${body.failed}`), badge('pending', `В обработке · ${body.pending}`),
+          badge('processing_error', `Ошибки сервиса · ${body.processingErrors}`));
+        result.append(stats);
+        for (const submission of body.submissions) result.append(reportCard(submission, false));
+        return `Найдено сдач: ${body.total}`;
+      });
+    });
+  </script>
+</body>
+</html>

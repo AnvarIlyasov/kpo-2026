@@ -1,0 +1,68 @@
+{
+  "info": {
+    "name": "ВышBuild",
+    "description": "Демонстрация публичного API. Запускайте запросы по порядку. Первая сдача сохраняет свой ID для запроса отчёта.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {"key": "baseUrl", "value": "http://localhost:8080"},
+    {"key": "assignmentId", "value": "hw-3"},
+    {"key": "submissionId", "value": ""}
+  ],
+  "item": [
+    {
+      "name": "Доступность Gateway",
+      "request": {"method": "GET", "url": "{{baseUrl}}/health"},
+      "event": [{"listen": "test", "script": {"exec": [
+        "pm.response.to.have.status(200);",
+        "pm.expect(pm.response.json().status).to.eql('ok');"
+      ]}}]
+    },
+    {
+      "name": "Сдать корректный Java-файл",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/octet-stream"}],
+        "url": "{{baseUrl}}/submissions?student=Anna%20Ivanova&assignmentId={{assignmentId}}&filename=Main.java",
+        "body": {"mode": "raw", "raw": "public class Main { public static void main(String[] args) { System.out.println(\"VyshBuild\"); } }"}
+      },
+      "event": [{"listen": "test", "script": {"exec": [
+        "pm.response.to.have.status(201);",
+        "const data = pm.response.json();",
+        "pm.expect(data.report.successful).to.eql(true);",
+        "pm.collectionVariables.set('submissionId', data.id);"
+      ]}}]
+    },
+    {
+      "name": "Сдать Java-файл с ошибкой",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/octet-stream"}],
+        "url": "{{baseUrl}}/submissions?student=Pavel%20Petrov&assignmentId={{assignmentId}}&filename=Main.java",
+        "body": {"mode": "raw", "raw": "public class Main { int count = ; }"}
+      },
+      "event": [{"listen": "test", "script": {"exec": [
+        "pm.response.to.have.status(201);",
+        "pm.expect(pm.response.json().report.successful).to.eql(false);"
+      ]}}]
+    },
+    {
+      "name": "Получить отчёт по сдаче",
+      "request": {"method": "GET", "url": "{{baseUrl}}/submissions/{{submissionId}}"},
+      "event": [{"listen": "test", "script": {"exec": [
+        "pm.response.to.have.status(200);",
+        "pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('submissionId'));"
+      ]}}]
+    },
+    {
+      "name": "Получить сводку по заданию",
+      "request": {"method": "GET", "url": "{{baseUrl}}/assignments/{{assignmentId}}/reports"},
+      "event": [{"listen": "test", "script": {"exec": [
+        "pm.response.to.have.status(200);",
+        "const data = pm.response.json();",
+        "pm.expect(data.total).to.eql(data.passed + data.failed + data.pending + data.processingErrors);",
+        "pm.expect(data.submissions).to.have.lengthOf(data.total);"
+      ]}}]
+    }
+  ]
+}
